@@ -124,14 +124,14 @@ Resultados de referencia y evidencias → [VALIDATION.md](docs/5.Calidad-Y-Valid
 
 ## 👥 Integrantes y roles
 
-Periodo: `2026B` · Docente: `Velepucha Victor ` · Equipo: `1`
+Periodo: `2026B` · Docente: `Velepucha Victor` · Equipo: `1`
 
 | Integrante | Responsabilidad |
 |------------|-----------------|
 | Kevin Llugcha | Coordinación, requisitos y documentación |
 | Eduardo Arcos | Modelo, autenticación y seguridad |
-| Jhonathan Pulig | Inventario, recetas e interfaz |
-| Claudio Peñaherrera | Chat, sesiones y aislamiento |
+| Jhonathan Pulig | Inventario y recetas |
+| Claudio Peñaherrera | Frontend y diseño visual, chat, sesiones y aislamiento |
 | Erick Alpusig | Pruebas, rendimiento y demostración |
 
 ---
