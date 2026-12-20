@@ -1,0 +1,106 @@
+{
+  "uid": "fwf-microservices-overview",
+  "title": "Food Waste Fighter — Microservices Overview",
+  "tags": ["food-waste-fighter", "microservices", "nestjs"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "HTTP Requests / sec by Service",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service) (rate(fwf_http_requests_total[1m]))",
+          "legendFormat": "{{service}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP Latency p95 (seconds) by Service",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, service) (rate(fwf_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "p95 {{service}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "HTTP Errors (4xx/5xx) / sec by Service",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service, status_code) (rate(fwf_http_errors_total[1m]))",
+          "legendFormat": "{{service}} ({{status_code}})"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Chat WebSocket Clients & Errors",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "fwf_ws_connected_clients",
+          "legendFormat": "Connected Clients"
+        },
+        {
+          "refId": "B",
+          "expr": "rate(fwf_ws_errors_total[1m])",
+          "legendFormat": "WS Errors/s"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "API Gateway Circuit Breaker State (0=Closed, 1=Half-Open, 2=Open)",
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "fwf_circuit_breaker_state",
+          "legendFormat": "{{target}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "RabbitMQ Domain Events (Published & Consumed / sec)",
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 6 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service, routing_key) (rate(fwf_rmq_events_published_total[1m]))",
+          "legendFormat": "pub {{service}}: {{routing_key}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (service, routing_key) (rate(fwf_rmq_events_consumed_total[1m]))",
+          "legendFormat": "sub {{service}}: {{routing_key}}"
+        }
+      ]
+    }
+  ]
+}
