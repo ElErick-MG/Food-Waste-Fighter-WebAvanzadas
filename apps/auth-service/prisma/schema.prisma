@@ -1,0 +1,49 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/@fwf/prisma-auth"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  EMPLOYEE
+}
+
+model Company {
+  id          String   @id @default(cuid()) @db.VarChar(30)
+  name        String   @db.VarChar(120)
+  description String?  @db.VarChar(500)
+  createdAt   DateTime @default(now()) @db.DateTime(3)
+  users       User[]
+}
+
+model User {
+  id           String              @id @default(cuid()) @db.VarChar(30)
+  companyId    String              @db.VarChar(30)
+  name         String              @db.VarChar(120)
+  email        String              @unique @db.VarChar(254)
+  passwordHash String              @db.VarChar(255)
+  role         Role                @default(EMPLOYEE)
+  tokenVersion Int                 @default(0)
+  createdAt    DateTime            @default(now()) @db.DateTime(3)
+  company      Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  resetToken   PasswordResetToken?
+
+  @@unique([id, companyId])
+  @@index([companyId, name])
+}
+
+model PasswordResetToken {
+  id         String    @id @default(cuid()) @db.VarChar(30)
+  userId     String    @unique @db.VarChar(30)
+  tokenHash  String    @unique @db.Char(64)
+  expiresAt  DateTime  @db.DateTime(3)
+  consumedAt DateTime? @db.DateTime(3)
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
