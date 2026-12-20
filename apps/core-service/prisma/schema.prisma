@@ -1,0 +1,76 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/@fwf/prisma-core"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// Isolated domain database (Database per Service).
+// Tenant isolation is enforced strictly by logical companyId without cross-database foreign keys.
+
+model Inventory {
+  id        String     @id @default(cuid()) @db.VarChar(30)
+  companyId String     @unique @db.VarChar(30)
+  name      String     @db.VarChar(120)
+  items     FoodItem[]
+
+  @@unique([id, companyId])
+}
+
+model Category {
+  id        String     @id @default(cuid()) @db.VarChar(30)
+  companyId String     @db.VarChar(30)
+  name      String     @db.VarChar(80)
+  color     String?    @db.VarChar(7)
+  items     FoodItem[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, name])
+}
+
+model FoodItem {
+  id           String    @id @default(cuid()) @db.VarChar(30)
+  companyId    String    @db.VarChar(30)
+  inventoryId  String    @db.VarChar(30)
+  categoryId   String    @db.VarChar(30)
+  name         String    @db.VarChar(120)
+  quantity     Decimal   @db.Decimal(12, 3)
+  unit         String    @db.VarChar(20)
+  receivedDate DateTime  @db.Date
+  expiresDate  DateTime  @db.Date
+  minimumStock Decimal   @default(0) @db.Decimal(12, 3)
+  imageUrl     String?   @db.VarChar(500)
+  inventory    Inventory @relation(fields: [inventoryId, companyId], references: [id, companyId], onDelete: Cascade)
+  category     Category  @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@index([companyId, name])
+  @@index([companyId, expiresDate])
+  @@index([categoryId, companyId])
+}
+
+model Recipe {
+  id          String             @id @default(cuid()) @db.VarChar(30)
+  companyId   String             @db.VarChar(30)
+  name        String             @db.VarChar(120)
+  description String             @db.VarChar(500)
+  preparation String             @db.Text
+  ingredients RecipeIngredient[]
+
+  @@unique([id, companyId])
+  @@index([companyId, name])
+}
+
+model RecipeIngredient {
+  id        String  @id @default(cuid()) @db.VarChar(30)
+  companyId String  @db.VarChar(30)
+  recipeId  String  @db.VarChar(30)
+  name      String  @db.VarChar(120)
+  quantity  Decimal @db.Decimal(12, 3)
+  unit      String  @db.VarChar(20)
+  recipe    Recipe  @relation(fields: [recipeId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@index([recipeId, companyId])
+}

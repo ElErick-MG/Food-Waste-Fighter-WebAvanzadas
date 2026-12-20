@@ -1,38 +1,309 @@
 services:
-  mysql:
+  # =========================================================================
+  # DATABASES (Database per Service — 3 independent MySQL 8.4 instances)
+  # =========================================================================
+  auth-db:
     image: mysql:8.4
+    command: --innodb-buffer-pool-size=64M --performance-schema=OFF
     environment:
-      MYSQL_DATABASE: ${MYSQL_DATABASE:?Run npm run setup:env}
-      MYSQL_USER: ${MYSQL_USER:?Run npm run setup:env}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Run npm run setup:env}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Run npm run setup:env}
+      MYSQL_DATABASE: ${AUTH_DB_NAME:-fwf_auth}
+      MYSQL_USER: ${AUTH_DB_USER:-fwf_auth_user}
+      MYSQL_PASSWORD: ${AUTH_DB_PASSWORD:?Run npm run setup:env}
+      MYSQL_ROOT_PASSWORD: ${AUTH_DB_ROOT_PASSWORD:?Run npm run setup:env}
     ports:
-      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
+      - "127.0.0.1:${AUTH_DB_PORT:-3307}:3306"
     volumes:
-      - mysql_data:/var/lib/mysql
+      - auth_db_data:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql --protocol=TCP -h 127.0.0.1 -u $$MYSQL_USER $$MYSQL_DATABASE -e 'SELECT 1' >/dev/null 2>&1"]
       interval: 5s
       timeout: 5s
       retries: 30
       start_period: 20s
-  mysql-test:
+    networks:
+      - fwf-net
+
+  core-db:
     image: mysql:8.4
-    profiles: [test]
+    command: --innodb-buffer-pool-size=64M --performance-schema=OFF
     environment:
-      MYSQL_DATABASE: ${TEST_MYSQL_DATABASE:?Run npm run setup:env}
-      MYSQL_USER: ${TEST_MYSQL_USER:?Run npm run setup:env}
-      MYSQL_PASSWORD: ${TEST_MYSQL_PASSWORD:?Run npm run setup:env}
-      MYSQL_ROOT_PASSWORD: ${TEST_MYSQL_ROOT_PASSWORD:?Run npm run setup:env}
+      MYSQL_DATABASE: ${CORE_DB_NAME:-fwf_core}
+      MYSQL_USER: ${CORE_DB_USER:-fwf_core_user}
+      MYSQL_PASSWORD: ${CORE_DB_PASSWORD:?Run npm run setup:env}
+      MYSQL_ROOT_PASSWORD: ${CORE_DB_ROOT_PASSWORD:?Run npm run setup:env}
     ports:
-      - "127.0.0.1:${TEST_MYSQL_PORT:-3307}:3306"
-    tmpfs:
-      - /var/lib/mysql
+      - "127.0.0.1:${CORE_DB_PORT:-3308}:3306"
+    volumes:
+      - core_db_data:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql --protocol=TCP -h 127.0.0.1 -u $$MYSQL_USER $$MYSQL_DATABASE -e 'SELECT 1' >/dev/null 2>&1"]
       interval: 5s
       timeout: 5s
       retries: 30
       start_period: 20s
+    networks:
+      - fwf-net
+
+  chat-db:
+    image: mysql:8.4
+    command: --innodb-buffer-pool-size=64M --performance-schema=OFF
+    environment:
+      MYSQL_DATABASE: ${CHAT_DB_NAME:-fwf_chat}
+      MYSQL_USER: ${CHAT_DB_USER:-fwf_chat_user}
+      MYSQL_PASSWORD: ${CHAT_DB_PASSWORD:?Run npm run setup:env}
+      MYSQL_ROOT_PASSWORD: ${CHAT_DB_ROOT_PASSWORD:?Run npm run setup:env}
+    ports:
+      - "127.0.0.1:${CHAT_DB_PORT:-3309}:3306"
+    volumes:
+      - chat_db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql --protocol=TCP -h 127.0.0.1 -u $$MYSQL_USER $$MYSQL_DATABASE -e 'SELECT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    networks:
+      - fwf-net
+
+  # =========================================================================
+  # MESSAGE BROKER (Async Event-Driven Pub/Sub)
+  # =========================================================================
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-fwf_mq}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Run npm run setup:env}
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    networks:
+      - fwf-net
+
+  # =========================================================================
+  # MICROSERVICES (NestJS + Prisma, isolated DB per service)
+  # =========================================================================
+  auth-service:
+    build:
+      context: ./apps/auth-service
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 4001
+      DATABASE_URL: mysql://${AUTH_DB_USER:-fwf_auth_user}:${AUTH_DB_PASSWORD}@auth-db:3306/${AUTH_DB_NAME:-fwf_auth}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-fwf_mq}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      JWT_SECRET: ${JWT_SECRET:?Run npm run setup:env}
+      JWT_ISSUER: ${JWT_ISSUER:-fwf-auth-service}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-fwf-platform}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
+      OUTBOX_DIR: /app/work/outbox
+    ports:
+      - "127.0.0.1:${AUTH_SERVICE_PORT:-4001}:4001"
+    volumes:
+      - auth_outbox:/app/work/outbox
+    depends_on:
+      auth-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+    restart: unless-stopped
+    networks:
+      - fwf-net
+
+  core-service:
+    build:
+      context: ./apps/core-service
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 4002
+      DATABASE_URL: mysql://${CORE_DB_USER:-fwf_core_user}:${CORE_DB_PASSWORD}@core-db:3306/${CORE_DB_NAME:-fwf_core}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-fwf_mq}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      JWT_SECRET: ${JWT_SECRET:?Run npm run setup:env}
+      JWT_ISSUER: ${JWT_ISSUER:-fwf-auth-service}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-fwf-platform}
+      BUSINESS_TIMEZONE: ${BUSINESS_TIMEZONE:-America/Guayaquil}
+    ports:
+      - "127.0.0.1:${CORE_SERVICE_PORT:-4002}:4002"
+    depends_on:
+      core-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4002/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+    restart: unless-stopped
+    networks:
+      - fwf-net
+
+  chat-service:
+    build:
+      context: ./apps/chat-service
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 4003
+      DATABASE_URL: mysql://${CHAT_DB_USER:-fwf_chat_user}:${CHAT_DB_PASSWORD}@chat-db:3306/${CHAT_DB_NAME:-fwf_chat}
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-fwf_mq}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      JWT_SECRET: ${JWT_SECRET:?Run npm run setup:env}
+      JWT_ISSUER: ${JWT_ISSUER:-fwf-auth-service}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-fwf-platform}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
+    ports:
+      - "127.0.0.1:${CHAT_SERVICE_PORT:-4003}:4003"
+    depends_on:
+      chat-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4003/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+    restart: unless-stopped
+    networks:
+      - fwf-net
+
+  # =========================================================================
+  # API GATEWAY (Single HTTP + WebSocket Entry Point)
+  # =========================================================================
+  api-gateway:
+    build:
+      context: ./apps/api-gateway
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 4000
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
+      JWT_SECRET: ${JWT_SECRET:?Run npm run setup:env}
+      JWT_ISSUER: ${JWT_ISSUER:-fwf-auth-service}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-fwf-platform}
+      AUTH_SERVICE_URL: http://auth-service:4001
+      CORE_SERVICE_URL: http://core-service:4002
+      CHAT_SERVICE_URL: http://chat-service:4003
+    ports:
+      - "${GATEWAY_PORT:-4000}:4000"
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      core-service:
+        condition: service_healthy
+      chat-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - fwf-net
+
+  # =========================================================================
+  # FRONTEND (Decoupled Next.js App Router)
+  # =========================================================================
+  frontend:
+    build:
+      context: ./apps/frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+        NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-http://localhost:4000}
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+      NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-http://localhost:4000}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      - fwf-net
+
+  # =========================================================================
+  # OBSERVABILITY (Prometheus + Grafana with auto-provisioned dashboard)
+  # =========================================================================
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - fwf-net
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Run npm run setup:env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - fwf-net
+
 volumes:
-  mysql_data:
+  auth_db_data:
+  core_db_data:
+  chat_db_data:
+  rabbitmq_data:
+  auth_outbox:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  fwf-net:
+    driver: bridge

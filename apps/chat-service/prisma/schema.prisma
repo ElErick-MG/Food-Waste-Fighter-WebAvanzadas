@@ -1,0 +1,48 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/@fwf/prisma-chat"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// Isolated chat database (Database per Service).
+// No cross-database foreign keys to auth_db or core_db.
+
+model ChatRoom {
+  id        String        @id @default(cuid()) @db.VarChar(30)
+  companyId String        @db.VarChar(30)
+  name      String        @db.VarChar(80)
+  messages  ChatMessage[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, name])
+}
+
+model ChatMessage {
+  id         String   @id @default(cuid()) @db.VarChar(30)
+  companyId  String   @db.VarChar(30)
+  roomId     String   @db.VarChar(30)
+  userId     String   @db.VarChar(30)
+  senderName String   @db.VarChar(120)
+  content    String   @db.VarChar(2000)
+  createdAt  DateTime @default(now()) @db.DateTime(3)
+  room       ChatRoom @relation(fields: [roomId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@index([roomId, companyId, createdAt, id])
+  @@index([userId, companyId])
+}
+
+// Controlled read-model projection kept eventually consistent via RabbitMQ auth events.
+model UserDirectory {
+  userId       String   @id @db.VarChar(30)
+  companyId    String   @db.VarChar(30)
+  name         String   @db.VarChar(120)
+  role         String   @db.VarChar(20)
+  tokenVersion Int      @default(0)
+  updatedAt    DateTime @updatedAt @db.DateTime(3)
+
+  @@index([companyId])
+}

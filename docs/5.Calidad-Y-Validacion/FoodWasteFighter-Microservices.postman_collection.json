@@ -1,0 +1,343 @@
+{
+  "info": {
+    "name": "Food Waste Fighter — Microservices API (v2.0)",
+    "_postman_id": "fwf-microservices-v2-collection",
+    "description": "Colección de pruebas extremo a extremo a través de api-gateway (HTTP + RBAC + composición + health/metrics). Importable en Postman, Bruno o Thunder Client.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "gatewayUrl", "value": "http://localhost:4000" },
+    { "key": "adminEmail", "value": "demo.admin@fwf.example" },
+    { "key": "employeeEmail", "value": "demo.emp@fwf.example" },
+    { "key": "accessToken", "value": "" },
+    { "key": "employeeToken", "value": "" },
+    { "key": "categoryId", "value": "" },
+    { "key": "itemId", "value": "" },
+    { "key": "recipeId", "value": "" },
+    { "key": "roomId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Observabilidad y Salud",
+      "item": [
+        {
+          "name": "Gateway Health & Circuit Breakers",
+          "request": { "method": "GET", "url": "{{gatewayUrl}}/health" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('Service is api-gateway', () => pm.expect(j.service).to.eql('api-gateway'));",
+                  "pm.test('Circuit breakers present', () => pm.expect(j.circuitBreakers).to.have.all.keys('auth-service','core-service','chat-service'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Gateway Prometheus Metrics",
+          "request": { "method": "GET", "url": "{{gatewayUrl}}/metrics" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Exposes HTTP & Circuit Breaker metrics', () => {",
+                  "  pm.expect(pm.response.text()).to.include('fwf_http_requests_total');",
+                  "  pm.expect(pm.response.text()).to.include('fwf_circuit_breaker_state');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Autenticación, JWT y Equipo (RBAC)",
+      "item": [
+        {
+          "name": "Register Company + ADMIN (SignUp)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{gatewayUrl}}/api/auth/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"companyName\": \"Cafetería Andina\",\n  \"name\": \"Ana Gómez\",\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"ClaveSegura2026!\",\n  \"confirmPassword\": \"ClaveSegura2026!\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Created 201', () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.collectionVariables.set('accessToken', j.accessToken);",
+                  "pm.test('Role is ADMIN', () => pm.expect(j.user.role).to.eql('ADMIN'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login ADMIN (SignIn)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{gatewayUrl}}/api/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"ClaveSegura2026!\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('accessToken', pm.response.json().accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Current User Profile (/api/auth/me)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{gatewayUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "Add EMPLOYEE to Team (ADMIN only)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{gatewayUrl}}/api/users/team",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Carlos Ruiz\",\n  \"email\": \"{{employeeEmail}}\",\n  \"password\": \"EmpleadoSeguro2026!\",\n  \"confirmPassword\": \"EmpleadoSeguro2026!\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["pm.test('Created 201', () => pm.response.to.have.status(201));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login EMPLOYEE",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{gatewayUrl}}/api/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{employeeEmail}}\",\n  \"password\": \"EmpleadoSeguro2026!\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('employeeToken', pm.response.json().accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "RBAC Check: EMPLOYEE Blocked on /api/users/team (403)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{employeeToken}}" }],
+            "url": "{{gatewayUrl}}/api/users/team"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["pm.test('Forbidden 403', () => pm.response.to.have.status(403));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Forgot Password (Generates Outbox Token)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{gatewayUrl}}/api/auth/forgot",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{adminEmail}}\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Categorías, Inventario, Caducidad y Recetas (CRUD)",
+      "item": [
+        {
+          "name": "Create Category (ADMIN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{gatewayUrl}}/api/categories",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Vegetales\",\n  \"color\": \"#2F9E5B\"\n}" }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Created 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('categoryId', pm.response.json().category.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create Food Item (Triggers RabbitMQ inventory.item.created + expiring_soon)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{gatewayUrl}}/api/inventory",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Zanahoria orgánica\",\n  \"categoryId\": \"{{categoryId}}\",\n  \"quantity\": \"2.500\",\n  \"unit\": \"kg\",\n  \"minimumStock\": \"1.000\",\n  \"receivedDate\": \"2026-12-20\",\n  \"expiresDate\": \"2026-12-22\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Created 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('itemId', pm.response.json().item.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List Inventory Paginated + Search",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{gatewayUrl}}/api/inventory?q=Zanahoria&page=1"
+          }
+        },
+        {
+          "name": "Fridge 3D Shelf Snapshot",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{gatewayUrl}}/api/inventory/shelf"
+          }
+        },
+        {
+          "name": "Create Recipe (ADMIN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{gatewayUrl}}/api/recipes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Crema de zanahoria\",\n  \"description\": \"Aprovecha zanahorias próximas a caducar.\",\n  \"preparation\": \"Lavar, hervir y licuar.\",\n  \"ingredients\": [{ \"name\": \"Zanahoria\", \"quantity\": \"0.500\", \"unit\": \"kg\" }]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Created 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('recipeId', pm.response.json().recipe.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Recipe Detail (Ingredient Stock Availability)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{gatewayUrl}}/api/recipes/{{recipeId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Composición y Chat",
+      "item": [
+        {
+          "name": "Dashboard Overview (Composición de 3 servicios con Circuit Breaker)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{gatewayUrl}}/api/dashboard/overview"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test('Contains inventory, team and chat slices', () => {",
+                  "  pm.expect(j).to.have.all.keys('user','inventory','team','chat','degradedServices','circuitBreakers');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Chat General Room & History",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{gatewayUrl}}/api/chat/rooms/general"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('roomId', pm.response.json().room.id);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
